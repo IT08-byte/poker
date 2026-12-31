@@ -27,12 +27,10 @@ input,select{width:100%;height:44px;border:0;border-radius:10px;padding:0 10px;b
 </style></head><body>
 <style>
 #stage{position:fixed;inset:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);container-type:size;background:var(--deep)}
-.side{position:absolute;height:var(--d);display:flex;flex-direction:row-reverse;gap:6px;padding:5px 3px;transform-origin:0 0}
-.b{left:var(--d);top:calc(100cqh - var(--d));width:calc(100cqw - 2*var(--d))}
-.t{left:calc(100cqw - var(--d));top:var(--d);width:calc(100cqw - 2*var(--d));transform:rotate(180deg)}
-.l{left:var(--d);top:var(--d);width:calc(100cqh - 2*var(--d));transform:rotate(90deg)}
-.r{left:calc(100cqw - var(--d));top:calc(100cqh - var(--d));width:calc(100cqh - 2*var(--d));transform:rotate(-90deg)}
-.seat{flex:1;max-width:210px;margin:0 auto;display:grid;align-content:center;justify-items:center;line-height:1.05;padding:2px 6px;min-height:0;position:relative}
+#seats button{position:absolute;height:calc(var(--d) - 10px);min-height:0}
+.seat{display:grid;align-content:center;justify-items:center;line-height:1.05;padding:2px 6px}
+.free .seat{touch-action:none;cursor:grab}
+.seat.drag{z-index:3;box-shadow:0 0 0 3px var(--sun)}
 .seat span,.seat b,.seat small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .seat b{font-size:25px;font-weight:700}
 .seat small{font-size:14px;color:var(--sun);font-weight:600}
@@ -42,7 +40,7 @@ input,select{width:100%;height:44px;border:0;border-radius:10px;padding:0 10px;b
 .seat.win{background:var(--sun);color:var(--ink)}.seat.win small{color:var(--ink)}
 .seat i{font-style:normal;font-size:13px;font-weight:700;background:var(--ivory);color:var(--ink);border-radius:9px;padding:1px 6px;margin-left:4px}
 .seat.on i{background:var(--ink);color:var(--ivory)}
-.plus{flex:0 0 46px;min-height:0;margin:0 auto;font-size:28px;background:none;box-shadow:inset 0 0 0 2px var(--seat)}
+.plus{padding:0;font-size:28px;background:none;box-shadow:inset 0 0 0 2px var(--seat)}
 .corner{position:absolute;width:calc(var(--d) - 10px);height:calc(var(--d) - 10px);display:grid;place-content:center;text-align:center;font-size:16px;font-weight:600;color:var(--soft);line-height:1.1}
 button.corner{color:var(--ivory);background:none;box-shadow:inset 0 0 0 2px var(--seat);border-radius:50%}
 #menu{left:5px;top:5px}#undo{right:5px;bottom:5px}#blinds{right:5px;top:5px}#hand{left:5px;bottom:5px}
@@ -87,7 +85,7 @@ label{display:grid;gap:4px;font-size:16px;color:var(--soft)}
  <button class="corner" id="menu">Menu</button><div class="corner" id="blinds"></div>
  <div class="corner" id="hand"></div><button class="corner" id="undo">Undo</button>
  <div id="felt"><div id="mid"></div></div>
- <div class="side b" id="sb"></div><div class="side l" id="sl"></div><div class="side t" id="st"></div><div class="side r" id="sr"></div>
+ <div id="seats"></div>
 </div>
 <style>
 dialog{border:0;border-radius:20px;padding:18px;width:min(400px,calc(100vw - 24px));max-height:calc(100% - 24px);overflow-y:auto;background:var(--deep);color:var(--ivory);box-shadow:0 0 0 3px #8d2a41;user-select:none}
@@ -106,12 +104,12 @@ th:first-child,td:first-child{text-align:left;padding-left:0;overflow-wrap:anywh
 const $=i=>document.getElementById(i),SIDES=['b','l','t','r'],SN={b:'Bottom',l:'Left',t:'Top',r:'Right'},STREET=['Pre-flop','Flop','Turn','River'];
 const esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),f=n=>Number(n).toLocaleString('en-US');
 const int=(v,d=0)=>{const n=Math.round(Number(v));return Number.isFinite(n)&&n>=0?Math.min(n,1e9):d};
-const mk=(id,name,side,stack)=>({id,name,side,stack,inn:stack,q:0,bet:0,put:0,at:null,live:false,fold:false,out:false});
+const mk=(id,name,side,stack,pos=.5,own=null)=>({id,name,side,pos,own,stack,inn:stack,q:0,bet:0,put:0,at:null,live:false,fold:false,out:false});
 const fresh=()=>({phase:'setup',start:200,sb:1,bb:2,ante:0,nid:5,hand:0,street:0,dealer:null,next:null,turn:null,cur:0,min:2,msg:'',pots:[],winners:[],players:SIDES.map((x,i)=>mk(i+1,'Player '+(i+1),x,200))});
 let s=fresh(),hist=[],at=0,raise=null,picks=[],touched=false;
 
 /* ---------- betting rules ---------- */
-const order=()=>SIDES.flatMap(x=>s.players.filter(p=>p.side===x));   // clockwise
+const order=()=>SIDES.flatMap(x=>s.players.filter(p=>p.side===x).sort((a,b)=>a.pos-b.pos));   // clockwise; pos runs 0 to 1 along a side
 const P=id=>s.players.find(p=>p.id===id);
 const after=(id,ok)=>{const o=order(),i=o.findIndex(p=>p.id===id);for(let k=1;k<=o.length;k++){const p=o[(i+k+o.length)%o.length];if(ok(p))return p}};
 const alive=()=>s.players.filter(p=>p.live&&!p.fold);
@@ -193,6 +191,38 @@ async function push(){
 }
 function change(fn){touched=true;hist.push(JSON.stringify(s));if(hist.length>80)hist.shift();fn();raise=null;picks=[];save();draw()}
 
+/* ---------- seats round the edge ---------- */
+const D=74,MAX={b:3,t:3,l:5,r:5},TURN={b:0,l:90,t:180,r:-90};
+function fix(){for(const x of SIDES){const o=s.players.filter(p=>p.side===x);if(o.some(p=>p.pos==null))o.forEach((p,i)=>p.pos=(i+.5)/o.length)}
+  if(s.phase==='setup')for(const p of s.players)if(p.own===undefined)p.own=p.stack===s.start?null:p.stack}
+const size=()=>{const g=$('stage');return[g.clientWidth,g.clientHeight]};
+const len=x=>{const[W,H]=size();return Math.max(60,(x==='b'||x==='t'?W:H)-2*D)};
+function spots(x){ // centre of each seat along a side, pushed apart so none overlap
+  const o=s.players.filter(p=>p.side===x).sort((a,b)=>a.pos-b.pos),L=len(x),n=o.length,w=n?Math.min(132,(L-(s.phase==='setup'&&n<MAX[x]&&n<2?48:0))/n-5):0,g=w+5;
+  const c=o.map(p=>Math.max(g/2,Math.min(L-g/2,p.pos*L)));
+  for(let i=1;i<n;i++)c[i]=Math.max(c[i],c[i-1]+g);
+  if(n&&c[n-1]>L-g/2){c[n-1]=L-g/2;for(let i=n-2;i>=0;i--)c[i]=Math.min(c[i],c[i+1]-g)}
+  let gap=null,e=0;for(let i=0;i<=n;i++){const a=i<n?c[i]-g/2:L;if(a-e>=42&&(!gap||a-e>gap.z+1))gap={z:a-e,c:(a+e)/2};e=i<n?c[i]+g/2:L}
+  return{o,c,w,gap,L};
+}
+function place(el,x,c,w){const[W,H]=size(),cx=x==='b'?W-D-c:x==='t'?D+c:x==='l'?D/2:W-D/2,cy=x==='l'?H-D-c:x==='r'?D+c:x==='t'?D/2:H-D/2;
+  el.style.cssText=`width:${w}px;left:${cx-w/2}px;top:${cy-(D-10)/2}px;transform:rotate(${TURN[x]}deg)`}
+function layout(){for(const x of SIDES){const q=spots(x);
+  q.o.forEach((p,i)=>{const el=document.querySelector(`[data-p="${p.id}"]`);if(el)place(el,x,q.c[i],q.w)});
+  const a=document.querySelector(`[data-add="${x}"]`);if(a){const show=q.gap&&q.o.length<MAX[x]&&s.players.length<10;if(show)place(a,x,q.gap.c,40);a.hidden=!show;if(!show)a.style.display='none'}}}
+const free=()=>s.phase==='setup'||s.phase==='done';
+let drag=null,moved=false;
+$('seats').addEventListener('pointerdown',e=>{moved=false;const b=e.target.closest('.seat');if(!b||!free()||drag)return;drag={id:+b.dataset.p,x:e.clientX,y:e.clientY,b,pid:e.pointerId};try{b.setPointerCapture(e.pointerId)}catch(_){}});
+$('seats').addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.pid)return;
+  if(!moved){if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<9)return;moved=true;touched=true;hist.push(JSON.stringify(s));drag.b.classList.add('drag')}
+  const p=P(drag.id),k=$('stage').getBoundingClientRect(),[W,H]=size(),X=e.clientX-k.left,Y=e.clientY-k.top;
+  const far={l:X,r:W-X,t:Y,b:H-Y};far[p.side]-=14;
+  const x=SIDES.filter(q=>q===p.side||s.players.filter(o=>o.side===q).length<MAX[q]).sort((a,b)=>far[a]-far[b])[0];
+  const c=x==='b'?W-D-X:x==='t'?X-D:x==='l'?H-D-Y:Y-D;p.side=x;p.pos=Math.max(0,Math.min(1,c/len(x)));layout()});
+const drop=()=>{if(!drag)return;drag=null;if(moved){save();draw()}};
+$('seats').addEventListener('pointerup',drop);$('seats').addEventListener('pointercancel',drop);
+addEventListener('resize',()=>layout());
+
 /* ---------- drawing ---------- */
 const chip=(n,label)=>`<div class="chip"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="106" r="93" fill="#2a0710" opacity=".45"/><circle cx="100" cy="100" r="95" fill="#c8283b"/><circle cx="100" cy="100" r="83" fill="none" stroke="#fff6e6" stroke-width="24" stroke-dasharray="43.46 43.46"/><circle cx="100" cy="100" r="70" fill="#fff6e6"/><circle cx="100" cy="100" r="63" fill="none" stroke="#c8283b" stroke-width="2" stroke-dasharray="3 6"/></svg><div><span>${label}</span><strong class="${String(f(n)).length>5?'big':''}">${f(n)}</strong></div></div>`;
 const btn=(a,t,c='',x='')=>`<button data-a="${a}" class="${c}" ${x}>${t}</button>`;
@@ -208,15 +238,18 @@ function seat(p){
 function denoms(){const d=[1,5,25,100,500,1000,5000,25000,100000,500000];let i=0;while(d[i+1]<=s.bb&&i<d.length-4)i++;return d.slice(i,i+4)}
 const short=n=>n>=1000?n/1000+'k':n;
 function draw(){
-  for(const x of SIDES)$('s'+x).innerHTML=s.players.filter(p=>p.side===x).map(seat).join('')+(s.phase==='setup'&&s.players.length<10&&s.players.filter(p=>p.side===x).length<(x==='l'||x==='r'?4:2)?`<button class="plus" data-add="${x}" aria-label="Add player, ${SN[x].toLowerCase()} side">+</button>`:'');
+  fix();
+  $('seats').className=free()?'free':'';
+  $('seats').innerHTML=order().map(seat).join('')+(s.phase==='setup'?SIDES.map(x=>`<button class="plus" data-add="${x}" aria-label="Add player, ${SN[x].toLowerCase()} side">+</button>`).join(''):'');
+  layout();
   $('blinds').textContent=s.phase==='setup'?'':`Blinds ${f(s.sb)}/${f(s.bb)}`;
   $('hand').textContent=s.phase==='setup'?'':'Hand '+s.hand;
   $('undo').disabled=!hist.length;
   const m=$('mid'),p=P(s.turn);m.className='f'+(p?p.side:s.phase==='done'&&P(s.winners[0])?P(s.winners[0]).side:'b');
   let h='';
   if(s.phase==='setup'){
-    h=`<div class="pan"><div class="who">Set up the table</div><div class="note">Tap + to add a player on that side. Tap a player to rename them.</div>
-    <div class="form"><label class="full">Starting chips<input id="start" type="number" inputmode="numeric" value="${s.start}"></label><label>Small blind<input id="sbv" type="number" inputmode="numeric" value="${s.sb}"></label><label>Big blind<input id="bbv" type="number" inputmode="numeric" value="${s.bb}"></label><label class="full">Ante, 0 for none<input id="ante" type="number" inputmode="numeric" value="${s.ante}"></label></div>
+    h=`<div class="pan"><div class="who">Set up the table</div><div class="note">Drag players to where they're sitting. Tap one to rename, or + to add.</div>
+    <div class="form"><label class="full">Starting chips${s.players.some(p=>p.own!==null)?', some differ':''}<input id="start" type="number" inputmode="numeric" value="${s.start}"></label><button class="full" data-a="amounts">Set per player</button><label>Small blind<input id="sbv" type="number" inputmode="numeric" value="${s.sb}"></label><label>Big blind<input id="bbv" type="number" inputmode="numeric" value="${s.bb}"></label><label class="full">Ante, 0 for none<input id="ante" type="number" inputmode="numeric" value="${s.ante}"></label></div>
     <div class="acts">${btn('deal','Start first hand','go',ready().length<2?'disabled':'')}</div></div>`;
   }else if(s.phase==='bet'&&raise!==null){
     const all=raise>=maxTo(p);
@@ -236,20 +269,21 @@ function draw(){
     <div class="acts">${btn('give',picks.length>1?'Split pot':'Give pot','go',picks.length?'':'disabled')}</div></div>`;
   }else{
     const ok=ready().length>1;
-    h=`<div class="pan"><div class="who" style="font-size:30px">${esc(s.msg)}</div><div class="note">${ok?'Tap a player to add chips or sit them out.':'Two players need chips. Tap a player to add some.'}</div><div class="acts">${btn('deal','Next hand','go',ok?'':'disabled')}</div></div>`;
+    h=`<div class="pan"><div class="who" style="font-size:30px">${esc(s.msg)}</div><div class="note">${ok?'Tap a player to add chips or sit them out. Drag to move seats.':'Two players need chips. Tap a player to add some.'}</div><div class="acts">${btn('deal','Next hand','go',ok?'':'disabled')}</div></div>`;
   }
   m.innerHTML=h;
 }
 
 /* ---------- table taps ---------- */
 $('mid').addEventListener('input',e=>{const k={start:'start',sbv:'sb',bbv:'bb',ante:'ante'}[e.target.id];if(!k)return;const v=int(e.target.value);touched=true;
-  if(k==='start'){for(const p of s.players)if(p.stack===s.start){p.stack=p.inn=v}for(const x of SIDES)s.players.filter(p=>p.side===x).forEach(p=>{const b=document.querySelector(`[data-p="${p.id}"] b`);if(b)b.textContent=f(p.stack)})}
+  if(k==='start'){for(const p of s.players)if(p.own===null)p.stack=p.inn=v;s.players.forEach(p=>{const b=document.querySelector(`[data-p="${p.id}"] b`);if(b)b.textContent=f(p.stack)})}
   s[k]=v;save();const g=document.querySelector('[data-a=deal]');if(g)g.disabled=ready().length<2||s.bb<1});
 $('mid').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const a=b.dataset.a,p=P(s.turn);
   if(b.dataset.c){raise=Math.min(maxTo(p),raise+ +b.dataset.c);return draw()}
   if(b.dataset.w){const i=+b.dataset.w;picks=picks.includes(i)?picks.filter(x=>x!==i):[...picks,i];return draw()}
   const potTo=k=>Math.max(minTo(p),Math.min(maxTo(p),s.cur+Math.floor((total()+toCall(p))*k)));
+  if(a==='amounts')return amounts();
   if(a==='open'||a==='min')raise=minTo(p);
   else if(a==='half')raise=potTo(.5);else if(a==='pot')raise=potTo(1);else if(a==='all')raise=maxTo(p);
   else if(a==='back')raise=null;
@@ -259,9 +293,10 @@ $('mid').addEventListener('click',e=>{
   else if(a==='give'){const w=picks;return change(()=>{give(w);solo()})}
   draw();
 });
-document.querySelectorAll('.side').forEach(x=>x.addEventListener('click',e=>{
+$('seats').addEventListener('click',e=>{
+  if(moved){moved=false;return}
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.add)change(()=>{const n=s.nid++;s.players.push(mk(n,'Player '+n,b.dataset.add,s.start))});else person(+b.dataset.p)}));
+  if(b.dataset.add)change(()=>{const n=s.nid++;const q=spots(b.dataset.add);s.players.push(mk(n,'Player '+n,b.dataset.add,s.start,q.gap?q.gap.c/q.L:.5))});else person(+b.dataset.p)});
 $('undo').onclick=()=>{if(!hist.length)return;s=JSON.parse(hist.pop());raise=null;picks=[];touched=true;save();draw()};
 
 /* ---------- sheets ---------- */
@@ -270,20 +305,27 @@ const open=(h,done)=>{close=done;dlg.innerHTML=h;if(!dlg.open)dlg.showModal();dl
 dlg.addEventListener('close',()=>{const c=close;close=null;if(c)c()});
 dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close()});
 const sideSel=v=>`<label>Side of the table<select id="pside">${SIDES.map(x=>`<option value="${x}" ${x===v?'selected':''}>${SN[x]}</option>`).join('')}</select></label>`;
+const setOwn=(r,n)=>{r.stack=r.inn=n;r.own=n===s.start?null:n};
+function amounts(){
+  open(`<h2>Starting chips</h2><div class="grid"><div class="form">${order().map(p=>`<label>${esc(p.name)}<input id="am${p.id}" type="number" inputmode="numeric" value="${p.stack}"></label>`).join('')}</div><div class="two"><button id="amsame">All ${f(s.start)}</button><button class="go" id="amok">Done</button></div></div>`,()=>{
+    const v=s.players.map(p=>[p.id,int($('am'+p.id).value||p.stack,p.stack)]);if(v.some(([i,n])=>n!==P(i).stack))change(()=>v.forEach(([i,n])=>setOwn(P(i),n)))});
+  $('amsame').onclick=()=>s.players.forEach(p=>{$('am'+p.id).value=s.start});
+  $('amok').onclick=()=>dlg.close();
+}
 function person(id){
   const p=P(id),busyNow=inHand(p),mid=s.phase==='bet'||s.phase==='show';
   open(`<h2>${esc(p.name)}</h2><div class="grid"><label>Name<input id="pname" maxlength="16" autocomplete="off" value="${esc(p.name)}"></label>
-  <div class="row"><label>Add chips<input id="padd" type="number" inputmode="numeric" value="${s.start}"></label><button class="go" id="doadd">Add</button></div>
-  ${busyNow?'<div class="note">In this hand now, so added chips arrive when it ends.</div>':`<div class="row"><label>Correct the stack to<input id="pset" type="number" inputmode="numeric" value="${p.stack}"></label><button id="doset">Set</button></div>`}
+  ${s.phase==='setup'?`<label>Starting chips<input id="pown" type="number" inputmode="numeric" value="${p.stack}"></label>`:`<div class="row"><label>Add chips<input id="padd" type="number" inputmode="numeric" value="${s.start}"></label><button class="go" id="doadd">Add</button></div>`}
+  ${s.phase==='setup'?'':busyNow?'<div class="note">In this hand now, so added chips arrive when it ends.</div>':`<div class="row"><label>Correct the stack to<input id="pset" type="number" inputmode="numeric" value="${p.stack}"></label><button id="doset">Set</button></div>`}
   ${mid?'':sideSel(p.side)}
   <div class="two"><button id="doout">${p.out?'Sit back in':'Sit out'}</button><button id="dod">${s.next===p.id?'Deals next hand':'Deal next hand'}</button>
   <button id="dorm" ${mid||s.players.length<3?'disabled':''}>Remove</button><button id="dok" class="go">Done</button></div></div>`,()=>{
-    const n=$('pname').value.trim()||p.name,x=$('pside')?$('pside').value:p.side,q=P(id);
-    if(q&&(n!==q.name||x!==q.side))change(()=>{const r=P(id);r.name=n;if(r.side!==x){r.side=x;s.players=s.players.filter(o=>o!==r).concat(r)}});
+    const n=$('pname').value.trim()||p.name,x=$('pside')?$('pside').value:p.side,q=P(id),c=$('pown')?int($('pown').value||p.stack,p.stack):null;
+    if(q&&(n!==q.name||x!==q.side||(c!==null&&c!==q.stack)))change(()=>{const r=P(id);r.name=n;if(c!==null&&c!==r.stack)setOwn(r,c);if(r.side!==x){const g=spots(x);r.pos=g.gap?g.gap.c/g.L:.5;r.side=x}});
   });
   $('dok').onclick=()=>dlg.close();
-  $('doadd').onclick=()=>{const n=int($('padd').value);if(n)change(()=>{const r=P(id);r.inn+=n;if(busyNow)r.q+=n;else r.stack+=n});dlg.close()};
-  if($('doset'))$('doset').onclick=()=>{const n=int($('pset').value,p.stack);change(()=>{const r=P(id);if(s.phase==='setup')r.inn=n;r.stack=n});dlg.close()};
+  if($('doadd'))$('doadd').onclick=()=>{const n=int($('padd').value);if(n)change(()=>{const r=P(id);r.inn+=n;if(busyNow)r.q+=n;else r.stack+=n});dlg.close()};
+  if($('doset'))$('doset').onclick=()=>{const n=int($('pset').value,p.stack);change(()=>{const r=P(id);r.stack=n});dlg.close()};
   $('doout').onclick=()=>{change(()=>{const r=P(id);r.out=!r.out});dlg.close()};
   $('dod').onclick=()=>{change(()=>{s.next=id});dlg.close()};
   $('dorm').onclick=()=>{close=null;change(()=>{if(s.dealer===id){const b=order().reverse(),i=b.findIndex(o=>o.id===id);s.dealer=b[(i+1)%b.length].id}s.players=s.players.filter(o=>o.id!==id);if(s.next===id)s.next=null;s.winners=s.winners.filter(o=>o!==id)});dlg.close()};
@@ -296,9 +338,9 @@ $('menu').onclick=()=>{
   $('mok').onclick=()=>dlg.close();
   if($('msave')){$('msave').disabled=s.phase!=='done';$('msave').onclick=()=>{const a=int($('msb').value,s.sb),b=Math.max(1,int($('mbb').value,s.bb)),c=int($('man').value,s.ante);change(()=>{s.bb=b;s.sb=Math.min(a,b);s.ante=c});dlg.close()}}
   $('mnew').onclick=e=>{const b=e.target;if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to reset all chips';return}
-    change(()=>{const o=s;s={...fresh(),start:o.start,sb:o.sb,bb:o.bb,ante:o.ante,nid:o.nid,players:o.players.map(p=>mk(p.id,p.name,p.side,o.start))}});dlg.close()};
+    change(()=>{const o=s;s={...fresh(),start:o.start,sb:o.sb,bb:o.bb,ante:o.ante,nid:o.nid,players:o.players.map(p=>mk(p.id,p.name,p.side,p.own??o.start,p.pos,p.own??null))}});dlg.close()};
   $('madd').onclick=()=>{open(`<h2>Add a player</h2><div class="grid"><label>Name<input id="pname" maxlength="16" autocomplete="off" value="Player ${s.nid}"></label>${sideSel('b')}<label>Chips<input id="padd" type="number" inputmode="numeric" value="${s.start}"></label><button class="go" id="dok">Add player</button></div>`);
-    $('dok').onclick=()=>{const n=$('pname').value.trim(),x=$('pside').value,c=int($('padd').value,s.start);change(()=>{const i=s.nid++;s.players.push(mk(i,n||'Player '+i,x,c))});dlg.close()}};
+    $('dok').onclick=()=>{const n=$('pname').value.trim(),x=$('pside').value,c=int($('padd').value,s.start);change(()=>{const i=s.nid++,g=spots(x);s.players.push(mk(i,n||'Player '+i,x,c,g.gap?g.gap.c/g.L:.5,c===s.start?null:c))});dlg.close()}};
 };
 
 /* ---------- start up ---------- */
